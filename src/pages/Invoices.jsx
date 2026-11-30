@@ -422,6 +422,26 @@ const copy = {
 const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 // «الشهر / الفعالية» — only asked for invoices on an open-amount advance.
+// Typing the return reason only re-renders this small form, not the whole invoices screen
+// (the screen holds hundreds of invoices, so every keystroke used to redraw all of it).
+function ReturnReasonForm({ t, initial, onCancel, onConfirm }) {
+  const [text, setText] = useState(initial || '');
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    if (busy) return;
+    setBusy(true);
+    try { await onConfirm(text); } finally { setBusy(false); }
+  }
+  return <>
+    <p>{t.returnInstruction}</p>
+    <textarea value={text} onChange={(event) => setText(event.target.value)} placeholder={t.returnPlaceholder} rows={6} autoFocus />
+    <div className="return-modal-actions">
+      <button className="secondary-action" type="button" disabled={busy} onClick={onCancel}>{t.cancel}</button>
+      <button className="return-button" type="button" disabled={busy} onClick={submit}>↩ {t.confirmReturn}</button>
+    </div>
+  </>;
+}
+
 // Invoice numbers repeat across nurseries/suppliers (e.g. «5»), so always match by the database id.
 function sameInvoice(a, b) {
   if (!a || !b) return false;
@@ -482,6 +502,7 @@ export default function Invoices({ lang, profile, databaseMode }) {
   const [status, setStatus] = useState('all');
   const [selected, setSelected] = useState(null);
   const [dateEdit, setDateEdit] = useState(null);
+  const selectedHistory = useMemo(() => (selected ? loadAuditLog().filter((x) => x.entityId === selected.id || (selected.dbId && x.entityId === selected.dbId)) : []), [selected]);
   const [savingDate, setSavingDate] = useState(false);
   const [supplierEdit, setSupplierEdit] = useState(null);
   const [savingSupplier, setSavingSupplier] = useState(false);
@@ -1544,8 +1565,8 @@ export default function Invoices({ lang, profile, databaseMode }) {
     setReturnReason(invoice.returnReason || '');
   }
 
-  async function confirmReturnInvoice() {
-    const reason = returnReason.trim();
+  async function confirmReturnInvoice(reasonText) {
+    const reason = String(reasonText ?? returnReason).trim();
     if (!reason) {
       window.alert(t.returnReasonRequired);
       return;
@@ -1769,8 +1790,8 @@ export default function Invoices({ lang, profile, databaseMode }) {
             <div className="entity-history">
               <div className="entity-history-head"><strong>{ar?'سجل الفاتورة':'Invoice History'}</strong><small>{ar?'آخر الحركات المسجلة على الفاتورة':'Latest recorded actions'}</small></div>
               <div className="entity-timeline">
-                {loadAuditLog().filter(x=>x.entityId===selected.id).slice().reverse().map((x,i)=><div key={x.id}><span>{i+1}</span><div><strong>{x.action}</strong><small>{x.date} · {x.time} · {x.user}</small>{x.reason&&<p>{x.reason}</p>}</div></div>)}
-                {!loadAuditLog().some(x=>x.entityId===selected.id)&&<div><span>1</span><div><strong>{ar?'تم رفع الفاتورة':'Invoice Uploaded'}</strong><small>{selected.date}</small></div></div>}
+                {selectedHistory.slice().reverse().map((x,i)=><div key={x.id}><span>{i+1}</span><div><strong>{x.action}</strong><small>{x.date} · {x.time} · {x.user}</small>{x.reason&&<p>{x.reason}</p>}</div></div>)}
+                {!selectedHistory.length&&<div><span>1</span><div><strong>{ar?'تم رفع الفاتورة':'Invoice Uploaded'}</strong><small>{selected.date}</small></div></div>}
               </div>
             </div>
             {selected.returnReason && <div className="saved-return-reason"><small>{t.currentReturnReason}</small><strong>{selected.returnReason}</strong></div>}
@@ -2087,18 +2108,7 @@ export default function Invoices({ lang, profile, databaseMode }) {
               <div><small>{returnTarget.id}</small><h2>{t.returnTitle}</h2></div>
               <button type="button" onClick={() => setReturnTarget(null)}>×</button>
             </div>
-            <p>{t.returnInstruction}</p>
-            <textarea
-              value={returnReason}
-              onChange={(event) => setReturnReason(event.target.value)}
-              placeholder={t.returnPlaceholder}
-              rows={6}
-              autoFocus
-            />
-            <div className="return-modal-actions">
-              <button className="secondary-action" type="button" onClick={() => setReturnTarget(null)}>{t.cancel}</button>
-              <button className="return-button" type="button" onClick={confirmReturnInvoice}>↩ {t.confirmReturn}</button>
-            </div>
+            <ReturnReasonForm t={t} initial={returnReason} onCancel={() => setReturnTarget(null)} onConfirm={confirmReturnInvoice} />
           </div>
         </div>, document.body
       )}
