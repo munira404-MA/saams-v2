@@ -422,6 +422,13 @@ const copy = {
 const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 // «الشهر / الفعالية» — only asked for invoices on an open-amount advance.
+// Invoice numbers repeat across nurseries/suppliers (e.g. «5»), so always match by the database id.
+function sameInvoice(a, b) {
+  if (!a || !b) return false;
+  if (a.dbId || b.dbId) return a.dbId === b.dbId;
+  return a.id === b.id && a.nurseryId === b.nurseryId;
+}
+
 function todayIso() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1505,10 +1512,10 @@ export default function Invoices({ lang, profile, databaseMode }) {
         return;
       }
     }
-    setRows((current) => current.map((item) => item.id === invoice.id
+    setRows((current) => current.map((item) => sameInvoice(item, invoice)
       ? { ...item, status: 'approved', approvedAt, returnReason: '' }
       : item));
-    setSelected((current) => current?.id === invoice.id
+    setSelected((current) => current && sameInvoice(current, invoice)
       ? { ...current, status: 'approved', approvedAt, returnReason: '' }
       : current);
     recordAudit({
@@ -1553,10 +1560,10 @@ export default function Invoices({ lang, profile, databaseMode }) {
         return;
       }
     }
-    setRows((current) => current.map((item) => item.id === returnTarget.id
+    setRows((current) => current.map((item) => sameInvoice(item, returnTarget)
       ? { ...item, status: 'returned', returnReason: reason, returnedAt }
       : item));
-    setSelected((current) => current?.id === returnTarget.id
+    setSelected((current) => current && sameInvoice(current, returnTarget)
       ? { ...current, status: 'returned', returnReason: reason, returnedAt }
       : current);
     recordAudit({
@@ -2097,8 +2104,8 @@ export default function Invoices({ lang, profile, databaseMode }) {
       )}
 
       {fullScreenAttachment && (() => {
-        const vi = viewerInvoice ? (rows.find((r) => (viewerInvoice.dbId && r.dbId === viewerInvoice.dbId) || r.id === viewerInvoice.id) || viewerInvoice) : null;
-        const pending = rows.filter((r) => r.status === 'review' && (!vi || r.id !== vi.id));
+        const vi = viewerInvoice ? (rows.find((r) => sameInvoice(r, viewerInvoice)) || viewerInvoice) : null;
+        const pending = rows.filter((r) => r.status === 'review' && (!vi || !sameInvoice(r, vi)));
         const isImage = !(fullScreenAttachment.type === 'application/pdf' || fullScreenAttachment.name?.toLowerCase().endsWith('.pdf'));
         return createPortal(
         <div className={`full-attachment-overlay ${vi ? 'with-review' : ''}`} onClick={closeFullAttachment}>
