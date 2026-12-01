@@ -295,6 +295,10 @@ async function uploadOpenAiPdf(pdfBytes, filename) {
   return uploadPayload.id;
 }
 
+// gpt-4.1 reads thermal receipts, handwriting and Arabic text noticeably better than gpt-4.1-mini.
+// To use another model without a code change, set OPENAI_OCR_MODEL in Vercel → Settings → Environment Variables.
+const DEFAULT_OCR_MODEL = 'gpt-4.1';
+
 async function requestStructuredExtraction(fileInput, promptText) {
   const openaiResponse = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
@@ -303,7 +307,7 @@ async function requestStructuredExtraction(fileInput, promptText) {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      model: process.env.OPENAI_OCR_MODEL || 'gpt-4.1-mini',
+      model: process.env.OPENAI_OCR_MODEL || DEFAULT_OCR_MODEL,
       input: [{ role: 'user', content: [{ type: 'input_text', text: promptText }, fileInput] }],
       text: { format: { type: 'json_schema', name: 'invoice_extraction', strict: true, schema } },
     }),
@@ -323,7 +327,7 @@ async function requestStructuredExtraction(fileInput, promptText) {
     throw error;
   }
   try {
-    return { data: JSON.parse(outputText), requestId: payload.id || '', model: payload.model || process.env.OPENAI_OCR_MODEL || 'gpt-4.1-mini' };
+    return { data: JSON.parse(outputText), requestId: payload.id || '', model: payload.model || process.env.OPENAI_OCR_MODEL || DEFAULT_OCR_MODEL };
   } catch {
     const error = new Error('The OCR result could not be parsed.');
     error.status = 502;
@@ -484,7 +488,12 @@ EXTRACTION:
 - For Amazon / online Order Summary pages: invoice_number MUST be the value immediately following "Order #" (for example 402-7301997-2576356). Do not use the card ending, TRN-like values, sequence mark, or product code. Extract total_amount from the TOP Order Summary box: prefer Grand Total, otherwise Total. Extract amount_before_vat from Total before VAT when shown, and vat_amount from Estimated VAT.
 - Some UAE retail invoices print the invoice number as a long numeric barcode value directly UNDER a barcode, sometimes without the words Invoice No. If no explicit Invoice No/Bill No/POS BILL NO/Receipt No/Order # is present, treat the long numeric string printed immediately under the invoice barcode as a strong invoice_number candidate. Do NOT use card/POS authorization, merchant ID, terminal ID, TRN, or approval code as invoice_number.
 - amount_before_vat, vat_amount and total_amount must all come from the SAME invoice page as invoice_number. Do not mix fields across pages.
-- invoice_date DD/MM/YYYY when readable.
+ACCURACY RULES (read each field character by character; never guess):
+- supplier_name is the SELLER (the shop/company that ISSUED the invoice: header, logo, stamp, "From"). NEVER return the customer/buyer ("Bill To", "Customer", "Sold To", "M/S", "Cash Customer"), which is usually a nursery, "Sharjah Nurseries", "Sharjah Education Academy", "أكاديمية الشارقة للتعليم" or "حضانة …". Do not include addresses, phone numbers, TRN or "Tax Invoice" in the name.
+- invoice_number: prefer the value next to an explicit label: Invoice No / Inv No / Inv# / Bill No / Bill# / Receipt No / Voucher No / Doc No / رقم الفاتورة / فاتورة رقم / رقم الإيصال. Copy it EXACTLY as printed, keeping letters, prefixes, "/", "-" and leading zeros (e.g. "A501500/2", "0021000000000256252"). Never use phone numbers, TRN, LPO/PO numbers, customer/account numbers, order line numbers, item codes, time, cashier/clerk/terminal IDs or the page number. On handwritten invoices the number is often printed in red/black near the top ("No." followed by digits) — use that.
+- invoice_date: the date the invoice was ISSUED (Date / Invoice Date / Bill Date / التاريخ). UAE invoices are DAY first: 05/08/2026 = 5 August 2026. Month names (29-Aug-2026, 29 AUG 26) must be converted correctly. Two-digit years mean 20YY. Never use a due date, delivery date, print time, expiry date or today's date. Return DD/MM/YYYY. If the date is not clearly readable, return "" and set needs_review=true instead of guessing.
+- Ignore stamps, signatures and handwriting that overlap printed text when they make a character ambiguous; if a character in invoice_number or date is still ambiguous, set needs_review=true and name the field in review_message (e.g. "تأكدي من رقم الفاتورة").
+- Totals: total_amount is the final payable amount (Grand Total / Net Total / Total Amount / الإجمالي / المبلغ المستحق), not Cash Tendered, Change, Denomination or a line total. Check that amount_before_vat + vat_amount ≈ total_amount; if not, re-read and, if still inconsistent, set needs_review=true.
 - UAE TRN normally 15 digits.
 - Numeric amounts only.
 - payment_method=card when invoice prints card/CC/Visa/Mastercard or a linked accepted proof confirms it; cash only when invoice clearly says cash; otherwise unknown.
@@ -504,7 +513,7 @@ Return only the requested structured result.`
   try {
     let extracted;
     let requestId = '';
-    let responseModel = process.env.OPENAI_OCR_MODEL || 'gpt-4.1-mini';
+    let responseModel = process.env.OPENAI_OCR_MODEL || DEFAULT_OCR_MODEL;
 
     if (isPdf) {
       const pdfBytes = Buffer.from(base64Data, 'base64');

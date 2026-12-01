@@ -360,6 +360,16 @@ export async function updateInvoiceStatus(invoice, status, reason = '') {
   return now;
 }
 
+// Correct the invoice number when the OCR read it wrongly.
+export async function updateInvoiceNumber(invoiceDbId, invoiceNumber) {
+  const value = String(invoiceNumber || '').replace(/\s+/g, ' ').trim();
+  if (!invoiceDbId || !value) throw new Error('INVALID_INVOICE_NUMBER');
+  const { data, error } = await supabase.from('invoices').update({ invoice_number: value }).eq('id', invoiceDbId).select('id,invoice_number');
+  if (error) throw error;
+  if (!data || !data.length) throw new Error('INVOICE_DATE_LOCKED');
+  return data[0].invoice_number;
+}
+
 // Correct the supplier name when the OCR read it wrongly.
 export async function updateInvoiceSupplier(invoiceDbId, supplierName) {
   const value = String(supplierName || '').replace(/\s+/g, ' ').trim();

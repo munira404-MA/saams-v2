@@ -8,6 +8,7 @@ import {
   deleteInvoice as deleteInvoiceDb,
   updateInvoiceDate as updateInvoiceDateDb,
   updateInvoiceSupplier as updateInvoiceSupplierDb,
+  updateInvoiceNumber as updateInvoiceNumberDb,
   findNurseryByName,
   listInvoices as listInvoicesDb,
   listOpenAdvanceAllocations,
@@ -505,8 +506,10 @@ export default function Invoices({ lang, profile, databaseMode }) {
   const selectedHistory = useMemo(() => (selected ? loadAuditLog().filter((x) => x.entityId === selected.id || (selected.dbId && x.entityId === selected.dbId)) : []), [selected]);
   const [savingDate, setSavingDate] = useState(false);
   const [supplierEdit, setSupplierEdit] = useState(null);
+  const [numberEdit, setNumberEdit] = useState(null);
+  const [savingNumber, setSavingNumber] = useState(false);
   const [savingSupplier, setSavingSupplier] = useState(false);
-  useEffect(() => { setDateEdit(null); setSupplierEdit(null); }, [selected?.dbId]);
+  useEffect(() => { setDateEdit(null); setSupplierEdit(null); setNumberEdit(null); }, [selected?.dbId]);
   const [showUpload, setShowUpload] = useState(false);
   const [rows, setRows] = useState(initialData);
   const [selectedFiles, setSelectedFiles] = useState([]);
@@ -1419,6 +1422,35 @@ export default function Invoices({ lang, profile, databaseMode }) {
     window.setTimeout(() => setActionMessage(''), 3200);
   }
 
+  async function saveInvoiceNumber() {
+    if (!selected || savingNumber) return;
+    const value = String(numberEdit || '').replace(/\s+/g, ' ').trim();
+    if (!value) { showActionMessage(ar ? 'اكتبي رقم الفاتورة.' : 'Enter the invoice number.'); return; }
+    setSavingNumber(true);
+    try {
+      const saved = (await updateInvoiceNumberDb(selected.dbId, value)) || value;
+      const before = selected.id;
+      setRows((current) => current.map((item) => sameInvoice(item, selected) ? { ...item, id: saved } : item));
+      setSelected((current) => current ? { ...current, id: saved } : current);
+      setNumberEdit(null);
+      try {
+        recordAudit({ profile, screen: 'الفواتير', action: 'تعديل رقم الفاتورة', actionType: 'update', entityType: 'invoice', entityId: selected.dbId,
+          nursery: selected.nurseryAr, details: `${before || '—'} → ${saved}`, before: { invoiceNumber: before }, after: { invoiceNumber: saved } });
+      } catch { /* ignore */ }
+      window.dispatchEvent(new CustomEvent('saams:data-updated', { detail: { table: 'invoices' } }));
+      showActionMessage(ar ? 'تم تعديل رقم الفاتورة.' : 'Invoice number updated.');
+    } catch (error) {
+      const raw = [error?.code, error?.message].filter(Boolean).join(' — ');
+      showActionMessage(error?.code === '23505'
+        ? (ar ? 'يوجد فاتورة بنفس المورد والرقم والتاريخ والمبلغ — لم يتم تعديل الرقم.' : 'Another invoice has the same supplier, number, date and amount — not changed.')
+        : /INVOICE_DATE_LOCKED|INVOICE_SCOPE/.test(raw)
+          ? (ar ? 'لا يمكن التعديل: الفاتورة معتمدة. التعديل للإدارة فقط.' : 'Cannot edit an approved invoice.')
+          : `${ar ? 'تعذر تعديل رقم الفاتورة' : 'Could not update the invoice number'}${raw ? `: ${raw}` : '.'}`);
+    } finally {
+      setSavingNumber(false);
+    }
+  }
+
   async function saveInvoiceSupplier() {
     if (!selected || savingSupplier) return;
     const value = String(supplierEdit || '').replace(/\s+/g, ' ').trim();
@@ -1760,6 +1792,11 @@ export default function Invoices({ lang, profile, databaseMode }) {
               )}
             </div>
             <div className="invoice-detail-grid">
+              <div className={numberEdit !== null ? 'detail-wide' : ''}><small>{t.invoiceNo}</small>
+                {numberEdit === null
+                  ? <strong className="date-with-edit">{selected.id || '—'}{databaseMode && canEditInvoiceDate(profile, selected) && <button type="button" className="edit-date-button" onClick={() => setNumberEdit(selected.id || '')}>✎ {ar ? 'تعديل الرقم' : 'Edit number'}</button>}</strong>
+                  : <div className="date-edit-row"><input className="supplier-edit-input" dir="ltr" value={numberEdit} maxLength={80} autoFocus onChange={(e) => setNumberEdit(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') saveInvoiceNumber(); if (e.key === 'Escape') setNumberEdit(null); }} /><button type="button" className="save" disabled={savingNumber} onClick={saveInvoiceNumber}>{savingNumber ? (ar ? 'جاري الحفظ...' : 'Saving...') : (ar ? 'حفظ' : 'Save')}</button><button type="button" disabled={savingNumber} onClick={() => setNumberEdit(null)}>{ar ? 'إلغاء' : 'Cancel'}</button></div>}
+              </div>
               <div className={supplierEdit !== null ? 'detail-wide' : ''}><small>{t.supplier}</small>
                 {supplierEdit === null
                   ? <strong className="date-with-edit">{ar ? selected.supplierAr : selected.supplierEn}{databaseMode && canEditInvoiceDate(profile, selected) && <button type="button" className="edit-date-button" onClick={() => setSupplierEdit(ar ? (selected.supplierAr || '') : (selected.supplierEn || ''))}>✎ {ar ? 'تعديل المورد' : 'Edit supplier'}</button>}</strong>
