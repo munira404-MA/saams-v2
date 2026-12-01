@@ -9,6 +9,7 @@ import {
   updateInvoiceDate as updateInvoiceDateDb,
   updateInvoiceSupplier as updateInvoiceSupplierDb,
   updateInvoiceNumber as updateInvoiceNumberDb,
+  updateInvoiceTotal as updateInvoiceTotalDb,
   findNurseryByName,
   listInvoices as listInvoicesDb,
   listOpenAdvanceAllocations,
@@ -507,9 +508,11 @@ export default function Invoices({ lang, profile, databaseMode }) {
   const [savingDate, setSavingDate] = useState(false);
   const [supplierEdit, setSupplierEdit] = useState(null);
   const [numberEdit, setNumberEdit] = useState(null);
+  const [totalEdit, setTotalEdit] = useState(null);
+  const [savingTotal, setSavingTotal] = useState(false);
   const [savingNumber, setSavingNumber] = useState(false);
   const [savingSupplier, setSavingSupplier] = useState(false);
-  useEffect(() => { setDateEdit(null); setSupplierEdit(null); setNumberEdit(null); }, [selected?.dbId]);
+  useEffect(() => { setDateEdit(null); setSupplierEdit(null); setNumberEdit(null); setTotalEdit(null); }, [selected?.dbId]);
   const [showUpload, setShowUpload] = useState(false);
   const [rows, setRows] = useState(initialData);
   const [selectedFiles, setSelectedFiles] = useState([]);
@@ -1423,6 +1426,38 @@ export default function Invoices({ lang, profile, databaseMode }) {
     window.setTimeout(() => setActionMessage(''), 3200);
   }
 
+  async function saveInvoiceTotal() {
+    if (!selected || savingTotal) return;
+    const value = Math.round(Number(String(totalEdit || '').replace(/,/g, '')) * 100) / 100;
+    if (!Number.isFinite(value) || value <= 0) { showActionMessage(ar ? 'اكتبي المبلغ الإجمالي الصحيح.' : 'Enter a valid total amount.'); return; }
+    const before = Number(selected.total || 0);
+    if (value === before) { setTotalEdit(null); return; }
+    setSavingTotal(true);
+    try {
+      const saved = await updateInvoiceTotalDb(selected.dbId, value, selected.vat);
+      const vat = Math.max(0, Math.min(Number(selected.vat) || 0, saved));
+      setRows((current) => current.map((item) => sameInvoice(item, selected) ? { ...item, total: saved, vat } : item));
+      setSelected((current) => current ? { ...current, total: saved, vat } : current);
+      setTotalEdit(null);
+      try {
+        recordAudit({ profile, screen: 'الفواتير', action: 'تعديل المبلغ الإجمالي', actionType: 'update', entityType: 'invoice', entityId: selected.dbId,
+          nursery: selected.nurseryAr, details: `${selected.id}: ${before.toFixed(2)} → ${saved.toFixed(2)} AED`, before: { total: before }, after: { total: saved } });
+      } catch { /* ignore */ }
+      window.dispatchEvent(new Event('saams:invoice-status-changed'));
+      window.dispatchEvent(new CustomEvent('saams:data-updated', { detail: { table: 'invoices' } }));
+      showActionMessage(ar ? 'تم تعديل المبلغ الإجمالي.' : 'Total amount updated.');
+    } catch (error) {
+      const raw = [error?.code, error?.message].filter(Boolean).join(' — ');
+      showActionMessage(error?.code === '23505'
+        ? (ar ? 'يوجد فاتورة بنفس المورد والرقم والتاريخ والمبلغ — لم يتم تعديل المبلغ.' : 'Another invoice has the same supplier, number, date and amount — not changed.')
+        : /INVOICE_DATE_LOCKED|INVOICE_SCOPE/.test(raw)
+          ? (ar ? 'لا يمكن التعديل: الفاتورة معتمدة. التعديل للإدارة فقط.' : 'Cannot edit an approved invoice.')
+          : `${ar ? 'تعذر تعديل المبلغ' : 'Could not update the amount'}${raw ? `: ${raw}` : '.'}`);
+    } finally {
+      setSavingTotal(false);
+    }
+  }
+
   async function saveInvoiceNumber() {
     if (!selected || savingNumber) return;
     const value = String(numberEdit || '').replace(/\s+/g, ' ').trim();
@@ -1817,7 +1852,11 @@ export default function Invoices({ lang, profile, databaseMode }) {
               <div><small>{t.payment}</small><strong>{t[selected.payment]}</strong></div>
               <div><small>{t.beforeVat}</small><strong>{(selected.total - selected.vat).toFixed(2)} AED</strong></div>
               <div><small>{t.vat}</small><strong>{selected.vat.toFixed(2)} AED</strong></div>
-              <div className="detail-wide"><small>{t.totalAmount}</small><strong className="detail-total">{selected.total.toFixed(2)} AED</strong></div>
+              <div className="detail-wide"><small>{t.totalAmount}</small>
+                {totalEdit === null
+                  ? <strong className="detail-total date-with-edit">{selected.total.toFixed(2)} AED{databaseMode && canEditInvoiceDate(profile, selected) && <button type="button" className="edit-date-button" onClick={() => setTotalEdit(selected.total.toFixed(2))}>✎ {ar ? 'تعديل المبلغ' : 'Edit amount'}</button>}</strong>
+                  : <div className="date-edit-row"><input type="number" min="0.01" step="0.01" dir="ltr" value={totalEdit} autoFocus onChange={(e) => setTotalEdit(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') saveInvoiceTotal(); if (e.key === 'Escape') setTotalEdit(null); }} /><b className="aed-tag">AED</b><button type="button" className="save" disabled={savingTotal} onClick={saveInvoiceTotal}>{savingTotal ? (ar ? 'جاري الحفظ...' : 'Saving...') : (ar ? 'حفظ' : 'Save')}</button><button type="button" disabled={savingTotal} onClick={() => setTotalEdit(null)}>{ar ? 'إلغاء' : 'Cancel'}</button></div>}
+              </div>
               <div className="detail-wide"><small>{t.trn}</small><strong>{selected.trn}</strong></div>
             </div>
             {selected.payment === 'card' && (

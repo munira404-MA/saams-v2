@@ -360,6 +360,21 @@ export async function updateInvoiceStatus(invoice, status, reason = '') {
   return now;
 }
 
+// Correct the total amount when the OCR read it wrongly (amount before VAT follows: total − VAT).
+export async function updateInvoiceTotal(invoiceDbId, total, vat = 0) {
+  const value = Math.round(Number(total) * 100) / 100;
+  if (!invoiceDbId || !Number.isFinite(value) || value <= 0) throw new Error('INVALID_TOTAL');
+  const vatValue = Math.max(0, Math.min(Number(vat) || 0, value));
+  const patch = { total_amount: value, amount_before_vat: Math.round((value - vatValue) * 100) / 100 };
+  let { data, error } = await supabase.from('invoices').update(patch).eq('id', invoiceDbId).select('id,total_amount');
+  if (error && (error.code === 'PGRST204' || error.code === '42703') && /amount_before_vat/.test(error.message || '')) {
+    ({ data, error } = await supabase.from('invoices').update({ total_amount: value }).eq('id', invoiceDbId).select('id,total_amount'));
+  }
+  if (error) throw error;
+  if (!data || !data.length) throw new Error('INVOICE_DATE_LOCKED');
+  return Number(data[0].total_amount);
+}
+
 // Correct the invoice number when the OCR read it wrongly.
 export async function updateInvoiceNumber(invoiceDbId, invoiceNumber) {
   const value = String(invoiceNumber || '').replace(/\s+/g, ' ').trim();
