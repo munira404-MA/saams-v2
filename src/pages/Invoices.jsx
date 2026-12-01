@@ -630,7 +630,8 @@ export default function Invoices({ lang, profile, databaseMode }) {
       const currentNursery = ar ? item.nurseryAr : item.nurseryEn;
       const matchesNursery = nursery === 'all' || currentNursery === nursery;
       const matchesStatus = status === 'all' || item.status === status;
-      const matchesMonth = monthFilter === 'all' || invoiceNoteOf(item, ar) === monthFilter;
+      // Filter by the advance (the advances created by the administration), not by the free text nurseries type.
+      const matchesMonth = monthFilter === 'all' || (monthFilter === '__none' ? !item.advanceAr : item.advanceAr === monthFilter);
       return matchesText && matchesNursery && matchesStatus && matchesMonth;
     });
   }, [search, nursery, status, monthFilter, ar, scopedRows]);
@@ -1681,10 +1682,14 @@ export default function Invoices({ lang, profile, databaseMode }) {
           <option value="all">{t.nursery}</option>
           {nurseries.map((name) => <option key={name} value={name}>{name}</option>)}
         </select>
-        {scopedRows.some((r) => invoiceNoteOf(r, ar)) && <select value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} aria-label={ar ? 'الشهر / الفعالية' : 'Month / activity'}>
-          <option value="all">{ar ? 'كل الأشهر والفعاليات' : 'All months & activities'}</option>
-          {[...new Set(scopedRows.map((r) => invoiceNoteOf(r, ar)).filter(Boolean))].sort().map((m) => <option key={m} value={m}>{m}</option>)}
-        </select>}
+        <select value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)} aria-label={ar ? 'السلفة' : 'Advance'}>
+          <option value="all">{ar ? 'كل السلف' : 'All advances'}</option>
+          {[...new Set(scopedRows.map((r) => r.advanceAr).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar')).map((name) => {
+            const sample = scopedRows.find((r) => r.advanceAr === name);
+            return <option key={name} value={name}>{ar ? name : (sample?.advanceEn || name)}</option>;
+          })}
+          {scopedRows.some((r) => !r.advanceAr) && <option value="__none">{ar ? 'بدون سلفة' : 'No advance'}</option>}
+        </select>
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="all">{t.status}</option>
           <option value="review">{t.review}</option>
