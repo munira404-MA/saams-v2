@@ -444,6 +444,22 @@ function ReturnReasonForm({ t, initial, onCancel, onConfirm }) {
   </>;
 }
 
+// Pages to show for a saved invoice from a multi-invoice PDF: its invoice pages, its payment-proof pages,
+// and continuation pages the reader classified as belonging to the same invoice.
+function viewPagesFor(ocr, linkedReceiptPages, pageClassification) {
+  const invoicePages = (Array.isArray(ocr?.invoice_pages) && ocr.invoice_pages.length ? ocr.invoice_pages : [ocr?.invoice_page || 1]).map(Number);
+  const proof = [...(ocr?.payment_proof_pages || []), ...(ocr?.receipt_pages || []), ...(linkedReceiptPages || [])].map(Number);
+  const set = new Set([...invoicePages, ...proof]);
+  const seq = String(ocr?.sequence_mark || '').trim();
+  for (const page of pageClassification || []) {
+    const n = Number(page?.page_number);
+    if (!Number.isInteger(n) || n < 1) continue;
+    if (page?.linked_invoice_page != null && set.has(Number(page.linked_invoice_page))) set.add(n);
+    if (seq && String(page?.sequence_mark || '').trim() === seq) set.add(n);
+  }
+  return [...set].filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+}
+
 // Invoice numbers repeat across nurseries/suppliers (e.g. «5»), so always match by the database id.
 function sameInvoice(a, b) {
   if (!a || !b) return false;
@@ -542,6 +558,8 @@ export default function Invoices({ lang, profile, databaseMode }) {
   useEffect(() => { if (!ocrError) setDuplicateTarget(null); }, [ocrError]);
   const [ocr, setOcr] = useState(null);
   const [detectedInvoices, setDetectedInvoices] = useState([]);
+  // How many invoices the reader found in the whole uploaded file (kept while saving them one by one).
+  const sourceInvoiceCountRef = useRef(0);
   const [activeDetectedIndex, setActiveDetectedIndex] = useState(0);
   const [pageClassification, setPageClassification] = useState([]);
   const [uploadNursery, setUploadNursery] = useState('');
@@ -698,9 +716,9 @@ export default function Invoices({ lang, profile, databaseMode }) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
-  function showFullAttachment({ dataUrl, name, type, revokeOnClose = false }) {
+  function showFullAttachment({ dataUrl, name, type, revokeOnClose = false, wholeFile = null }) {
     if (!dataUrl) return;
-    setFullScreenAttachment({ dataUrl, name: name || 'invoice', type: type || '', revokeOnClose });
+    setFullScreenAttachment({ dataUrl, name: name || 'invoice', type: type || '', revokeOnClose, wholeFile });
   }
 
   function closeFullAttachment() {
@@ -716,8 +734,16 @@ export default function Invoices({ lang, profile, databaseMode }) {
   }
 
   function invoicePageNumbers(item) {
+    const payload = item?.ocrPayload || {};
+    // The file holds only this invoice (e.g. receipt page + invoice pages): show the WHOLE file.
+    if (Number(payload.source_invoice_count) === 1) return [];
+    if (Array.isArray(payload.view_pages) && payload.view_pages.length) {
+      return [...new Set(payload.view_pages.map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
+    }
     const raw = item?.ocrPayload?.invoice_pages || item?.ocrPayload?.invoicePages || item?.invoicePages || item?.invoice_pages || [item?.ocrPayload?.invoice_page || item?.invoicePage].filter(Boolean);
-    return [...new Set((Array.isArray(raw) ? raw : [raw]).map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a,b)=>a-b);
+    // Older invoices: also show the payment-proof / receipt pages that belong to the invoice.
+    const proof = [...(payload.payment_proof_pages || []), ...(payload.linked_receipt_pages || []), ...(payload.receipt_pages || []), ...(item?.receiptPages || [])];
+    return [...new Set([...(Array.isArray(raw) ? raw : [raw]), ...proof].map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a,b)=>a-b);
   }
 
   async function showInvoicePagesOnly({ sourceUrl, name, type, pages = [] }) {
@@ -746,7 +772,8 @@ export default function Invoices({ lang, profile, databaseMode }) {
       const blobUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
       const pageLabel = pageNumbers.join('-');
       const baseName = String(name || 'invoice.pdf').replace(/\.pdf$/i, '');
-      showFullAttachment({ dataUrl: blobUrl, name: `${baseName}_invoice_pages_${pageLabel}.pdf`, type: 'application/pdf', revokeOnClose: true });
+      showFullAttachment({ dataUrl: blobUrl, name: `${baseName}_invoice_pages_${pageLabel}.pdf`, type: 'application/pdf', revokeOnClose: true,
+        wholeFile: original.getPageCount() > validIndexes.length ? { dataUrl: sourceUrl, name, pageCount: original.getPageCount(), shownPages: pageNumbers } : null });
     } catch (error) {
       console.error('Invoice page extraction failed:', error);
       showActionMessage(ar ? 'تعذر فصل صفحات الفاتورة وحدها؛ سيتم فتح الملف على صفحة الفاتورة.' : 'Could not isolate the invoice pages; opening the source at the invoice page.');
@@ -1008,6 +1035,7 @@ export default function Invoices({ lang, profile, databaseMode }) {
         ? payload.data.batch_invoices.map(normalizeDetectedInvoice)
         : [];
       setPageClassification(Array.isArray(payload?.data?.page_classification) ? payload.data.page_classification : []);
+      sourceInvoiceCountRef.current = found.length || 1;
       if (found.length) {
         setDetectedInvoices(found);
         setActiveDetectedIndex(0);
@@ -1313,7 +1341,7 @@ export default function Invoices({ lang, profile, databaseMode }) {
       invoicePage: Number(ocr.invoice_page) || 1,
       invoicePages: Array.isArray(ocr.invoice_pages) && ocr.invoice_pages.length ? ocr.invoice_pages.map(Number).filter(Boolean) : [Number(ocr.invoice_page) || 1],
       receiptPages: linkedReceiptPages,
-      ocrPayload: ocr,
+      ocrPayload: { ...ocr, source_invoice_count: sourceInvoiceCountRef.current || 1, view_pages: viewPagesFor(ocr, linkedReceiptPages, pageClassification) },
       trn: ocr.trn || '',
       attachmentDataUrl,
       attachmentName: selectedFile?.name || '',
@@ -2205,6 +2233,11 @@ export default function Invoices({ lang, profile, databaseMode }) {
             <header>
               <div><small>{t.originalFullScreen}</small><strong>{fullScreenAttachment.name}</strong></div>
               <div className="full-attachment-actions">
+                {fullScreenAttachment.wholeFile && <button type="button" className="whole-file-button" title={ar ? `المعروض: صفحة ${fullScreenAttachment.wholeFile.shownPages.join('، ')}` : `Showing page(s) ${fullScreenAttachment.wholeFile.shownPages.join(', ')}`} onClick={() => {
+                  const whole = fullScreenAttachment.wholeFile;
+                  if (fullScreenAttachment.revokeOnClose) { try { URL.revokeObjectURL(fullScreenAttachment.dataUrl); } catch { /* ignore */ } }
+                  setFullScreenAttachment({ dataUrl: whole.dataUrl, name: whole.name, type: 'application/pdf', revokeOnClose: false, wholeFile: null });
+                }}>📄 {ar ? `الملف كامل (${fullScreenAttachment.wholeFile.pageCount} صفحات)` : `Whole file (${fullScreenAttachment.wholeFile.pageCount} pages)`}</button>}
                 <button type="button" onClick={() => {
                   const blob = fullScreenAttachment.dataUrl.startsWith('blob:')
                     ? null
