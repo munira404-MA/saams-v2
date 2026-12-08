@@ -3801,3 +3801,8 @@ html[lang] .topbar-user small{white-space:nowrap;overflow:hidden;text-overflow:e
 .late-table tr.same-nursery td{border-top:0}.late-table tbody tr:not(.same-nursery) td{border-top:1px solid #e6edf3}
 .aed-tag{font-size:11px;color:#8396a8}
 .whole-file-button{border:1px solid #9db8e6!important;background:#eef4ff!important;color:#2f5aa8!important;font-weight:800}
+/* V49 — attachment center filters (advance + status) */
+.attachment-center-toolbar{display:flex!important;flex-wrap:wrap;gap:10px;align-items:center}
+.attachment-center-toolbar .invoice-search{flex:1 1 280px;min-width:220px}
+.attachment-center-toolbar select{flex:0 1 200px;min-width:150px}
+.attachment-center-toolbar .attachment-clear-filters{flex:none;padding:9px 14px;font-size:12px}

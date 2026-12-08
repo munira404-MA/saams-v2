@@ -746,7 +746,7 @@ export async function listAttachmentIndex(nurseryId = null) {
   for (let from = 0; ; from += batchSize) {
     let query = supabase
       .from('invoices')
-      .select('id,invoice_number,supplier_name,nursery_id,attachment_path,receipt_path,created_at,nurseries(name_ar,name_en)')
+      .select('id,invoice_number,supplier_name,nursery_id,status,attachment_path,receipt_path,created_at,nurseries(name_ar,name_en),advance_allocations(advances(name_ar,name_en))')
       .order('created_at', { ascending: false })
       .range(from, from + batchSize - 1);
     if (nurseryId) query = query.eq('nursery_id', nurseryId);
@@ -765,6 +765,9 @@ export async function listAttachmentIndex(nurseryId = null) {
         nurseryAr,
         nurseryEn,
         supplier: row.supplier_name || '',
+        status: row.status || 'review',
+        advanceAr: row.advance_allocations?.advances?.name_ar || '',
+        advanceEn: row.advance_allocations?.advances?.name_en || '',
         createdAt: row.created_at,
       };
       if (row.attachment_path) rows.push({

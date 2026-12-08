@@ -7,10 +7,21 @@ const PAGE_SIZE = 40;
 const URL_TTL_SECONDS = 900;
 
 function dedupeRows(rows) {
+  // Database files are unique by their invoice id — invoice NUMBERS repeat between nurseries/suppliers
+  // (e.g. «5»), so keying by number used to hide other nurseries' files. A browser-cached copy is
+  // dropped only when the same invoice (number + nursery + kind) already came from the database.
   const map = new Map();
+  const dbKeys = new Set();
   for (const row of rows) {
-    const key = `${row.entityType}-${row.entityId}-${row.kind}`;
-    if (!map.has(key) || row.source === 'database') map.set(key, row);
+    if (row.source !== 'database') continue;
+    map.set(`db-${row.dbId || row.id}-${row.kind}`, row);
+    dbKeys.add(`${row.entityId}-${row.nursery || ''}-${row.kind}`);
+  }
+  for (const row of rows) {
+    if (row.source === 'database') continue;
+    const key = `${row.entityId}-${row.nursery || ''}-${row.kind}`;
+    if (dbKeys.has(key) || map.has(`local-${key}`)) continue;
+    map.set(`local-${key}`, row);
   }
   return [...map.values()].sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
 }
@@ -40,6 +51,8 @@ export default function Attachments({ lang, profile }) {
   const [search, setSearch] = useState('');
   const [nurseryFilter, setNurseryFilter] = useState('all');
   const [kindFilter, setKindFilter] = useState('all');
+  const [advanceFilter, setAdvanceFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [selected, setSelected] = useState(null);
   const [selectedUrl, setSelectedUrl] = useState('');
@@ -93,12 +106,17 @@ export default function Attachments({ lang, profile }) {
     const scopeOk = !isNursery || row.nurseryId === profile?.nursery_id || row.nursery === profile?.nursery;
     const nurseryOk = isNursery || nurseryFilter==='all' || (row.nursery||(ar?'غير محددة':'Unassigned'))===nurseryFilter;
     const kindOk = kindFilter==='all' || row.kind===kindFilter;
+    const advanceOk = advanceFilter==='all' || (advanceFilter==='__none' ? !row.advanceAr : row.advanceAr===advanceFilter);
+    const statusOk = statusFilter==='all' || (row.status||'review')===statusFilter;
     const q=search.trim().toLowerCase();
     const textOk=!q || [row.name,row.entityId,row.nursery,row.supplier,row.kind].join(' ').toLowerCase().includes(q);
-    return scopeOk&&nurseryOk&&kindOk&&textOk;
-  }),[rows,search,nurseryFilter,kindFilter,isNursery,profile?.nursery_id,profile?.nursery,ar]);
+    return scopeOk&&nurseryOk&&kindOk&&advanceOk&&statusOk&&textOk;
+  }),[rows,search,nurseryFilter,kindFilter,advanceFilter,statusFilter,isNursery,profile?.nursery_id,profile?.nursery,ar]);
 
-  useEffect(()=>{setVisibleCount(PAGE_SIZE)},[search,nurseryFilter,kindFilter]);
+  useEffect(()=>{setVisibleCount(PAGE_SIZE)},[search,nurseryFilter,kindFilter,advanceFilter,statusFilter]);
+  const advanceOptions = useMemo(()=>[...new Set(rows.map(r=>r.advanceAr).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar')),[rows]);
+  const STATUS_LABELS = ar ? { review:'قيد المراجعة', approved:'معتمدة', returned:'معادة للحضانة', rejected:'مرفوضة' } : { review:'Under review', approved:'Approved', returned:'Returned', rejected:'Rejected' };
+  const anyFilter = search || nurseryFilter!=='all' || kindFilter!=='all' || advanceFilter!=='all' || statusFilter!=='all';
   const visible = filtered.slice(0, visibleCount);
 
   // Signed links are reused for a few minutes instead of being requested on every click.
@@ -171,7 +189,10 @@ export default function Attachments({ lang, profile }) {
     <div className={`invoice-toolbar attachment-center-toolbar ${isNursery?'nursery-scope':''}`}>
       <div className="invoice-search"><span>⌕</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder={ar?'بحث باسم الملف أو رقم الفاتورة أو المورد...':'Search file, invoice, or supplier...'}/></div>
       {!isNursery&&<select value={nurseryFilter} onChange={e=>setNurseryFilter(e.target.value)} aria-label={ar?'الحضانة':'Nursery'}><option value="all">{ar?`كل الحضانات (${rows.length})`:`All nurseries (${rows.length})`}</option>{nurseryOptions.map(([name,count])=><option key={name} value={name}>{name} ({count})</option>)}</select>}
+      <select value={advanceFilter} onChange={e=>setAdvanceFilter(e.target.value)} aria-label={ar?'السلفة':'Advance'}><option value="all">{ar?'كل السلف':'All advances'}</option>{advanceOptions.map(name=>{const sample=rows.find(r=>r.advanceAr===name);return <option key={name} value={name}>{ar?name:(sample?.advanceEn||name)}</option>})}{rows.some(r=>!r.advanceAr)&&<option value="__none">{ar?'بدون سلفة':'No advance'}</option>}</select>
+      <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} aria-label={ar?'الحالة':'Status'}><option value="all">{ar?'كل الحالات':'All statuses'}</option>{Object.entries(STATUS_LABELS).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
       <select value={kindFilter} onChange={e=>setKindFilter(e.target.value)} aria-label={ar?'نوع الملف':'File type'}><option value="all">{ar?'الفواتير وإثباتات الخصم':'Invoices & proofs'}</option><option value="invoice">{ar?'الفواتير الأصلية فقط':'Original invoices only'}</option><option value="receipt">{ar?'إثباتات الخصم فقط':'Payment proofs only'}</option></select>
+      {anyFilter&&<button type="button" className="secondary-action attachment-clear-filters" onClick={()=>{setSearch('');setNurseryFilter('all');setKindFilter('all');setAdvanceFilter('all');setStatusFilter('all');}}>{ar?'مسح الفلاتر':'Clear filters'}</button>}
     </div>
     <div className="attachment-center-grid">
       {visible.map(row=><article key={row.id} className="attachment-file-card">
