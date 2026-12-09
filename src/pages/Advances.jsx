@@ -7,6 +7,7 @@ import {
   toggleAdvanceStatus,
   deleteAdvance as deleteAdvanceDb,
   updateAllocationAmount,
+  addAdvanceNurseries,
 } from '../data/supabaseData';
 import { toEnglishDisplay, toArabicDisplay } from '../utils/globalI18n';
 import { computeLateNurseries, lateReasonText, IDLE_DAYS, MONTH_DAY } from '../utils/lateNurseries';
@@ -348,6 +349,40 @@ export default function Advances({ lang, profile, databaseMode }) {
     notify(ar ? 'تم تعديل المبلغ.' : 'Amount updated.');
     return true;
   }
+  async function addNurseriesToAdvance(advance, picks) {
+    // picks: [{ nurseryId, nurseryAr, nurseryEn, allocated }]
+    if (!picks.length) return false;
+    let created = picks.map((p, i) => ({ ...p, dbId: `local-${Date.now()}-${i}` }));
+    if (databaseMode) {
+      try {
+        const rows = await addAdvanceNurseries(advance.dbId, picks);
+        created = picks.map((p) => ({ ...p, dbId: rows.find((r) => r.nursery_id === p.nurseryId)?.id || p.nurseryId }));
+      } catch (error) {
+        console.error(error);
+        const raw = [error?.code, error?.message].filter(Boolean).join(' — ');
+        notify(error?.code === '23505'
+          ? (ar ? 'إحدى الحضانات موجودة مسبقًا في هذه السلفة.' : 'One of these nurseries is already in this advance.')
+          : `${ar ? 'تعذر إضافة الحضانات' : 'Could not add nurseries'}${raw ? `: ${raw}` : '.'}`);
+        return false;
+      }
+    }
+    const newAllocations = created.map((p) => ({ dbId: p.dbId, nurseryId: p.nurseryId, nurseryAr: p.nurseryAr, nurseryEn: p.nurseryEn, allocated: Number(p.allocated || 0), invoices: [], allInvoices: [] }));
+    const merge = (a) => a.id !== advance.id ? a : { ...a, allocations: [...a.allocations, ...newAllocations] };
+    setAdvances((current) => current.map(merge));
+    setViewing((v) => v && v.advance.id === advance.id ? { ...v, advance: merge(v.advance) } : v);
+    recordAudit({ profile, screen: 'السلف', action: 'إضافة حضانات لسلفة', actionType: 'update', entityType: 'advance', entityId: advance.id,
+      details: `${advance.nameAr || advance.id}: ${newAllocations.map((x) => `${x.nurseryAr}${advance.openAmount ? '' : ` (${x.allocated.toFixed(2)} AED)`}`).join('، ')}`, after: { added: newAllocations.map((x) => x.nurseryAr) } });
+    window.dispatchEvent(new CustomEvent('saams:data-updated', { detail: { table: 'advances' } }));
+    notify(ar ? `تمت إضافة ${newAllocations.length} حضانة للسلفة.` : `${newAllocations.length} nurseries added.`);
+    return true;
+  }
+
+  async function loadNurseriesForAdding() {
+    if (!databaseMode) return NURSERIES.map((n, index) => ({ id: `demo-${index}`, name_ar: n.ar, name_en: n.en }));
+    if (dbNurseries.length) return dbNurseries;
+    try { const rows = await listNurseries(); setDbNurseries(rows); return rows; } catch { return []; }
+  }
+
   async function openCreateAdvance() {
     if (databaseMode) {
       setDbLoading(true);
@@ -463,7 +498,7 @@ export default function Advances({ lang, profile, databaseMode }) {
     </div>
 
     {creating && <CreateAdvanceModal ar={ar} t={t} advanceTypes={advanceTypes} nurseries={databaseMode ? dbNurseries : NURSERIES.map((n, index) => ({ id: `demo-${index}`, name_ar: n.ar, name_en: n.en, active: true }))} loading={dbLoading} onClose={() => setCreating(false)} onSave={createAdvance} />}
-    {viewing && <AdvanceDetails ar={ar} t={t} data={viewing} nurseryMode={nurseryMode} canEditAmounts={canEditAmounts && !nurseryMode} onAmountChange={(allocation, amount) => changeAllocationAmount(viewing.advance.id, allocation, amount)} onClose={() => setViewing(null)} onToggle={() => { toggleStatus(viewing.advance.id); setViewing(null); }} onDelete={() => deleteAdvance(viewing.advance)} onDemo={allocation => addDemoInvoice(viewing.advance.id, allocation.nurseryAr)} />}
+    {viewing && <AdvanceDetails ar={ar} t={t} data={viewing} nurseryMode={nurseryMode} canEditAmounts={canEditAmounts && !nurseryMode} onAmountChange={(allocation, amount) => changeAllocationAmount(viewing.advance.id, allocation, amount)} onAddNurseries={(picks) => addNurseriesToAdvance(viewing.advance, picks)} loadNurseries={loadNurseriesForAdding} onClose={() => setViewing(null)} onToggle={() => { toggleStatus(viewing.advance.id); setViewing(null); }} onDelete={() => deleteAdvance(viewing.advance)} onDemo={allocation => addDemoInvoice(viewing.advance.id, allocation.nurseryAr)} />}
     {toast && <div className="asset-toast">✓ {toast}</div>}
   </section>;
 }
@@ -493,7 +528,49 @@ function CreateAdvanceModal({ ar, t, advanceTypes, nurseries, loading, onClose, 
   </div></div>;
 }
 
-function AdvanceDetails({ ar, t, data, nurseryMode, canEditAmounts, onAmountChange, onClose, onToggle, onDelete, onDemo }) {
+function AddNurseriesPanel({ ar, advance, loadNurseries, onCancel, onSave }) {
+  const [list, setList] = useState(null);
+  const [picked, setPicked] = useState({});
+  const [sameAmount, setSameAmount] = useState('');
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { let alive = true; loadNurseries().then((rows) => { if (alive) setList(rows || []); }); return () => { alive = false; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const existing = new Set(advance.allocations.flatMap((a) => [a.nurseryId, a.nurseryAr].filter(Boolean)));
+  const available = (list || []).filter((n) => !existing.has(n.id) && !existing.has(n.name_ar))
+    .filter((n) => !query.trim() || `${n.name_ar} ${n.name_en}`.includes(query.trim()));
+  const chosen = Object.entries(picked).filter(([, v]) => v.on);
+  const needsAmount = !advance.openAmount;
+  async function save() {
+    if (!chosen.length || busy) return;
+    if (needsAmount && chosen.some(([, v]) => !(Number(v.amount) > 0))) return;
+    setBusy(true);
+    const all = list || [];
+    await onSave(chosen.map(([id, v]) => { const n = all.find((x) => String(x.id) === id); return { nurseryId: n.id, nurseryAr: n.name_ar, nurseryEn: n.name_en || n.name_ar, allocated: needsAmount ? Number(v.amount) : 0 }; }));
+    setBusy(false);
+  }
+  return <div className="add-nurseries-panel">
+    <div className="add-nurseries-head"><strong>{ar ? 'إضافة حضانات' : 'Add nurseries'}</strong><small>{needsAmount ? (ar ? 'اختاري الحضانات واكتبي مبلغ كل حضانة.' : 'Pick nurseries and enter each amount.') : (ar ? 'سلفة مفتوحة بدون مبالغ — اختاري الحضانات فقط.' : 'Open-amount advance — pick nurseries only.')}</small></div>
+    <div className="add-nurseries-tools">
+      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={ar ? 'بحث باسم الحضانة...' : 'Search nursery...'} />
+      {needsAmount && <><input type="number" min="0" step="0.01" value={sameAmount} onChange={(e) => setSameAmount(e.target.value)} placeholder={ar ? 'نفس المبلغ للمختارة' : 'Same amount'} /><button type="button" onClick={() => setPicked((p) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v.on ? { ...v, amount: sameAmount } : v])))}>{ar ? 'تطبيق' : 'Apply'}</button></>}
+    </div>
+    {list === null ? <p className="add-nurseries-empty">{ar ? 'جاري تحميل الحضانات...' : 'Loading nurseries...'}</p>
+      : !available.length ? <p className="add-nurseries-empty">{ar ? 'كل الحضانات موجودة في هذه السلفة.' : 'All nurseries are already in this advance.'}</p>
+      : <div className="add-nurseries-list">{available.map((n) => { const v = picked[n.id] || {}; return <label key={n.id} className={v.on ? 'on' : ''}>
+          <input type="checkbox" checked={!!v.on} onChange={(e) => setPicked((p) => ({ ...p, [n.id]: { ...v, on: e.target.checked, amount: v.amount ?? sameAmount } }))} />
+          <span>{ar ? n.name_ar : (n.name_en || n.name_ar)}</span>
+          {needsAmount && v.on && <input type="number" min="0" step="0.01" value={v.amount || ''} onChange={(e) => setPicked((p) => ({ ...p, [n.id]: { ...v, amount: e.target.value } }))} placeholder="AED" />}
+        </label>; })}</div>}
+    <div className="add-nurseries-actions">
+      <button type="button" className="save" disabled={!chosen.length || busy || (needsAmount && chosen.some(([, v]) => !(Number(v.amount) > 0)))} onClick={save}>{busy ? (ar ? 'جاري الحفظ...' : 'Saving...') : (ar ? `إضافة ${chosen.length || ''} حضانة` : `Add ${chosen.length || ''}`)}</button>
+      <button type="button" disabled={busy} onClick={onCancel}>{ar ? 'إلغاء' : 'Cancel'}</button>
+      {needsAmount && chosen.some(([, v]) => !(Number(v.amount) > 0)) && <small>{ar ? 'اكتبي مبلغ كل حضانة مختارة.' : 'Enter an amount for each selected nursery.'}</small>}
+    </div>
+  </div>;
+}
+
+function AdvanceDetails({ ar, t, data, nurseryMode, canEditAmounts, onAmountChange, onAddNurseries, loadNurseries, onClose, onToggle, onDelete, onDemo }) {
+  const [adding, setAdding] = useState(false);
   const { advance, allocation } = data;
   const [selectedKey, setSelectedKey] = useState((allocation || advance.allocations[0])?.nurseryAr);
   const selected = advance.allocations.find(a => a.nurseryAr === selectedKey) || advance.allocations[0];
@@ -514,6 +591,8 @@ function AdvanceDetails({ ar, t, data, nurseryMode, canEditAmounts, onAmountChan
         <strong>{ar ? 'الحضانات المشمولة' : 'Included nurseries'}</strong>
         <span>{advance.allocations.length} {t.nurseries}</span>
       </div>
+      {canEditAmounts && advance.status !== 'closed' && <button type="button" className="add-nurseries-button" onClick={() => setAdding(true)}>＋ {ar ? 'إضافة حضانات لهذه السلفة' : 'Add nurseries to this advance'}</button>}
+      {adding && <AddNurseriesPanel ar={ar} advance={advance} loadNurseries={loadNurseries} onCancel={() => setAdding(false)} onSave={async (picks) => { const ok = await onAddNurseries(picks); if (ok) { setAdding(false); setSelectedKey(picks[0]?.nurseryAr); } return ok; }} />}
       <div className="advance-nursery-tabs">{advance.allocations.map(a => <button title={ar ? a.nurseryAr : a.nurseryEn} key={a.nurseryAr} className={selected.nurseryAr === a.nurseryAr ? 'active' : ''} onClick={() => setSelected(a)}>{ar ? a.nurseryAr : a.nurseryEn}</button>)}</div>
       <div className="selected-nursery-line"><small>{ar ? 'الحضانة المحددة' : 'Selected nursery'}</small><strong>{ar ? selected.nurseryAr : selected.nurseryEn}</strong></div>
     </div>}

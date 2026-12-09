@@ -550,6 +550,15 @@ export async function createAdvance(payload) {
   return advance.id;
 }
 
+// Add nurseries to an advance that is already open (system administrator, from the advance details).
+export async function addAdvanceNurseries(advanceDbId, rows) {
+  if (!advanceDbId || !rows?.length) throw new Error('NOTHING_TO_ADD');
+  const payload = rows.map((row) => ({ advance_id: advanceDbId, nursery_id: row.nurseryId, allocated: Math.max(0, Math.round(Number(row.allocated || 0) * 100) / 100) }));
+  const { data, error } = await supabase.from('advance_allocations').insert(payload).select('id,nursery_id,allocated');
+  if (error) throw error;
+  return data || [];
+}
+
 // Change one nursery's allocated amount (system administrator only, from the advance details).
 export async function updateAllocationAmount(allocationDbId, amount) {
   if (!allocationDbId) throw new Error('ALLOCATION_NOT_FOUND');
