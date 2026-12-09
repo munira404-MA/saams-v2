@@ -574,6 +574,28 @@ export default function Invoices({ lang, profile, databaseMode }) {
   // Invoice being reviewed inside the full-size viewer (review without closing the image).
   const [viewerInvoice, setViewerInvoice] = useState(null);
   const [viewerZoom, setViewerZoom] = useState(1);
+  // Drag the zoomed invoice with the mouse (wheel / touch scrolling also work).
+  const panRef = useRef(null);
+  // Width of the image when it fits the screen (100%); zoom multiplies this real size.
+  const fitWidthRef = useRef(0);
+  const viewerImgRef = useRef(null);
+  function startImagePan(event) {
+    if (viewerZoom <= 1 || event.pointerType === 'touch') return;
+    const box = event.currentTarget;
+    panRef.current = { x: event.clientX, y: event.clientY, left: box.scrollLeft, top: box.scrollTop };
+    box.classList.add('panning');
+  }
+  function moveImagePan(event) {
+    const pan = panRef.current;
+    if (!pan) return;
+    const box = event.currentTarget;
+    box.scrollLeft = pan.left - (event.clientX - pan.x);
+    box.scrollTop = pan.top - (event.clientY - pan.y);
+  }
+  function endImagePan(event) {
+    panRef.current = null;
+    event.currentTarget.classList.remove('panning');
+  }
   const [viewerRotate, setViewerRotate] = useState(0);
   const [returnTarget, setReturnTarget] = useState(null);
   const [returnReason, setReturnReason] = useState('');
@@ -2257,7 +2279,7 @@ export default function Invoices({ lang, profile, databaseMode }) {
             <div className="full-attachment-content">
               {isImage && (
                 <div className="viewer-tools" onClick={(e) => e.stopPropagation()}>
-                  <button type="button" onClick={() => setViewerZoom((z) => Math.min(4, +(z + 0.25).toFixed(2)))} title={ar ? 'تكبير' : 'Zoom in'}>＋</button>
+                  <button type="button" onClick={() => { if (viewerZoom <= 1 && viewerImgRef.current) fitWidthRef.current = viewerImgRef.current.clientWidth; setViewerZoom((z) => Math.min(4, +(z + 0.25).toFixed(2))); }} title={ar ? 'تكبير' : 'Zoom in'}>＋</button>
                   <span>{Math.round(viewerZoom * 100)}%</span>
                   <button type="button" onClick={() => setViewerZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))} title={ar ? 'تصغير' : 'Zoom out'}>－</button>
                   <button type="button" onClick={() => setViewerRotate((r) => (r + 90) % 360)} title={ar ? 'تدوير' : 'Rotate'}>⟳</button>
@@ -2267,8 +2289,13 @@ export default function Invoices({ lang, profile, databaseMode }) {
               {!isImage ? (
                 <iframe src={`${fullScreenAttachment.dataUrl}#toolbar=1&navpanes=1&view=FitH`} title={fullScreenAttachment.name} />
               ) : (
-                <div className="viewer-image-scroll">
-                  <img src={fullScreenAttachment.dataUrl} alt={fullScreenAttachment.name} style={{ transform: `rotate(${viewerRotate}deg) scale(${viewerZoom})`, transformOrigin: viewerZoom > 1 ? 'top center' : 'center' }} />
+                <div className={`viewer-image-scroll ${viewerZoom > 1 ? 'zoomed' : ''}`} onPointerDown={startImagePan} onPointerMove={moveImagePan} onPointerUp={endImagePan} onPointerLeave={endImagePan}>
+                  {/* Zoom changes the real image size (not a CSS scale), so the area scrolls up/down and sideways. */}
+                  <img ref={viewerImgRef} src={fullScreenAttachment.dataUrl} alt={fullScreenAttachment.name} draggable={false}
+                    onLoad={(e) => { if (viewerZoom <= 1) fitWidthRef.current = e.currentTarget.clientWidth; }}
+                    style={viewerZoom > 1
+                      ? { width: `${Math.round((fitWidthRef.current || 600) * viewerZoom)}px`, transform: `rotate(${viewerRotate}deg)` }
+                      : { transform: `rotate(${viewerRotate}deg)` }} />
                 </div>
               )}
             </div>

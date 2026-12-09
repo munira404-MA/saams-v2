@@ -3806,3 +3806,8 @@ html[lang] .topbar-user small{white-space:nowrap;overflow:hidden;text-overflow:e
 .attachment-center-toolbar .invoice-search{flex:1 1 280px;min-width:220px}
 .attachment-center-toolbar select{flex:0 1 200px;min-width:150px}
 .attachment-center-toolbar .attachment-clear-filters{flex:none;padding:9px 14px;font-size:12px}
+/* V50 — zoomed invoice scrolls up/down */
+.viewer-image-scroll.zoomed{display:block;text-align:center;cursor:grab;padding:12px}
+.viewer-image-scroll.zoomed.panning{cursor:grabbing;user-select:none}
+.viewer-image-scroll.zoomed img{display:inline-block;margin:0 auto;transition:none}
+.viewer-image-scroll.zoomed img{max-width:none!important;max-height:none!important;min-width:0!important}
