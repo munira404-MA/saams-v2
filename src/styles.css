@@ -3811,3 +3811,9 @@ html[lang] .topbar-user small{white-space:nowrap;overflow:hidden;text-overflow:e
 .viewer-image-scroll.zoomed.panning{cursor:grabbing;user-select:none}
 .viewer-image-scroll.zoomed img{display:inline-block;margin:0 auto;transition:none}
 .viewer-image-scroll.zoomed img{max-width:none!important;max-height:none!important;min-width:0!important}
+/* V51 — zooming the invoice never pushes the header / review panel off screen */
+.full-attachment-modal{grid-template-columns:minmax(0,1fr)!important}
+.full-attachment-modal>header,.full-attachment-body{min-width:0;width:100%}
+.full-attachment-body>.full-attachment-content{min-width:0;overflow:hidden}
+.full-attachment-body>.viewer-review-panel{flex-shrink:0}
+.viewer-image-scroll{max-width:100%}
