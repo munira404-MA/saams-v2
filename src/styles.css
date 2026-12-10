@@ -3836,3 +3836,4 @@ html[lang] .topbar-user small{white-space:nowrap;overflow:hidden;text-overflow:e
 .add-nurseries-empty{margin:0;color:#8396a8;font-size:12px}
 .advance-details-drawer .add-nurseries-button,.advance-details-drawer .add-nurseries-tools button,.advance-details-drawer .add-nurseries-actions button{font-size:12px!important;line-height:1.4!important;min-height:0!important;height:auto!important;padding:7px 13px!important}
 .advance-details-drawer .add-nurseries-tools input,.advance-details-drawer .add-nurseries-list input[type=number]{font-size:12px!important}
+.viewer-image-scroll.zoomed-out img{max-width:none!important;max-height:none!important;min-width:0!important;height:auto!important}

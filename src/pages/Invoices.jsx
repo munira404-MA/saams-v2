@@ -2281,7 +2281,7 @@ export default function Invoices({ lang, profile, databaseMode }) {
                 <div className="viewer-tools" onClick={(e) => e.stopPropagation()}>
                   <button type="button" onClick={() => { if (viewerZoom <= 1 && viewerImgRef.current) fitWidthRef.current = viewerImgRef.current.clientWidth; setViewerZoom((z) => Math.min(4, +(z + 0.25).toFixed(2))); }} title={ar ? 'تكبير' : 'Zoom in'}>＋</button>
                   <span>{Math.round(viewerZoom * 100)}%</span>
-                  <button type="button" onClick={() => setViewerZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))} title={ar ? 'تصغير' : 'Zoom out'}>－</button>
+                  <button type="button" onClick={() => { if (viewerZoom === 1 && viewerImgRef.current) fitWidthRef.current = viewerImgRef.current.clientWidth; setViewerZoom((z) => Math.max(0.25, +(z - 0.25).toFixed(2))); }} title={ar ? 'تصغير' : 'Zoom out'}>－</button>
                   <button type="button" onClick={() => setViewerRotate((r) => (r + 90) % 360)} title={ar ? 'تدوير' : 'Rotate'}>⟳</button>
                   <button type="button" onClick={() => { setViewerZoom(1); setViewerRotate(0); }}>{ar ? 'ملاءمة' : 'Fit'}</button>
                 </div>
@@ -2289,11 +2289,11 @@ export default function Invoices({ lang, profile, databaseMode }) {
               {!isImage ? (
                 <iframe src={`${fullScreenAttachment.dataUrl}#toolbar=1&navpanes=1&view=FitH`} title={fullScreenAttachment.name} />
               ) : (
-                <div className={`viewer-image-scroll ${viewerZoom > 1 ? 'zoomed' : ''}`} onPointerDown={startImagePan} onPointerMove={moveImagePan} onPointerUp={endImagePan} onPointerLeave={endImagePan}>
+                <div className={`viewer-image-scroll ${viewerZoom > 1 ? 'zoomed' : viewerZoom < 1 ? 'zoomed-out' : ''}`} onPointerDown={startImagePan} onPointerMove={moveImagePan} onPointerUp={endImagePan} onPointerLeave={endImagePan}>
                   {/* Zoom changes the real image size (not a CSS scale), so the area scrolls up/down and sideways. */}
                   <img ref={viewerImgRef} src={fullScreenAttachment.dataUrl} alt={fullScreenAttachment.name} draggable={false}
-                    onLoad={(e) => { if (viewerZoom <= 1) fitWidthRef.current = e.currentTarget.clientWidth; }}
-                    style={viewerZoom > 1
+                    onLoad={(e) => { if (viewerZoom === 1) fitWidthRef.current = e.currentTarget.clientWidth; }}
+                    style={viewerZoom !== 1
                       ? { width: `${Math.round((fitWidthRef.current || 600) * viewerZoom)}px`, transform: `rotate(${viewerRotate}deg)` }
                       : { transform: `rotate(${viewerRotate}deg)` }} />
                 </div>
