@@ -21,6 +21,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import JSZip from 'jszip';
 import { PDFDocument } from 'pdf-lib';
+import PageJump from '../components/PageJump';
 import { combineImagesToPdf } from '../utils/invoicePages';
 import { supabase } from '../supabase';
 
@@ -1838,7 +1839,7 @@ export default function Invoices({ lang, profile, databaseMode }) {
               </select>
               <button type="button" disabled={currentPage <= 1} onClick={() => setInvoicePage(1)}>«</button>
               <button type="button" disabled={currentPage <= 1} onClick={() => setInvoicePage(currentPage - 1)}>{ar ? 'السابق' : 'Previous'}</button>
-              <span className="asset-pagination-summary">{ar ? `صفحة ${currentPage} من ${pageCount}` : `Page ${currentPage} of ${pageCount}`}</span>
+              <span className="asset-pagination-summary"><PageJump ar={ar} page={currentPage} pageCount={pageCount} onChange={setInvoicePage} /></span>
               <button type="button" disabled={currentPage >= pageCount} onClick={() => setInvoicePage(currentPage + 1)}>{ar ? 'التالي' : 'Next'}</button>
               <button type="button" disabled={currentPage >= pageCount} onClick={() => setInvoicePage(pageCount)}>»</button>
             </div>

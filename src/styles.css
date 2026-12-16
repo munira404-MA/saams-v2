@@ -3857,3 +3857,7 @@ html[lang] .topbar-user small{white-space:nowrap;overflow:hidden;text-overflow:e
 .invoice-detail-grid .edit-date-button:hover{background:#eef4ff!important;border-color:#9db8e6!important}
 .invoice-detail-grid>div{min-width:0}
 .invoice-detail-grid .detail-total.date-with-edit{font-size:15px!important}
+/* V56 — type a page number */
+.page-jump{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.page-jump input{height:28px;min-width:3.2ch;text-align:center;border:1px solid #c9d8e6;border-radius:8px;background:#fff;color:#1d3a52;font:inherit;font-weight:900;padding:0 4px;outline:0}
+.page-jump input:focus{border-color:#3b6fd1;box-shadow:0 0 0 3px rgba(59,111,209,.15)}
