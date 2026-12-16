@@ -188,6 +188,17 @@ export default async function handler(req, res) {
       return res.status(200).json({ users: await listUsers(adminClient) });
     }
 
+    // Fast password reset for a user who forgot it (only the login password changes).
+    if (action === 'set_password') {
+      const password = String(req.body?.password || '');
+      if (!id) return res.status(400).json({ error: 'Missing user id' });
+      if (password.length < 6) return res.status(400).json({ error: 'Password should be at least 6 characters', code: 'weak_password' });
+      const authResult = await runAuthAdmin(adminClients, (client) => client.auth.admin.updateUserById(id, { password }));
+      const authError = authResult.error;
+      if (authError) return res.status(400).json({ error: authError.message, code: authError.code || authError.error_code || '' });
+      return res.status(200).json({ ok: true });
+    }
+
     if (action === 'update') {
       if (!id || !user) return res.status(400).json({ error: 'Missing user id' });
       const username = normalizeUsername(user.username);

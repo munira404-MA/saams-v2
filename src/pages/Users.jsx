@@ -138,6 +138,13 @@ const emptyForm = {
   data_scope: 'nursery_only',
 };
 
+// Easy to read & type, and not a «common» password (letters + digits).
+function generatePassword() {
+  const letters = 'abcdefghjkmnpqrstuvwxyz';
+  const pick = (set, n) => Array.from({ length: n }, () => set[Math.floor(Math.random() * set.length)]).join('');
+  return `Saams${pick(letters, 3)}${pick('23456789', 4)}`;
+}
+
 function friendlyAccountError(error, ar) {
   const code = error?.code || '';
   const message = String(error?.message || '');
@@ -157,6 +164,12 @@ function friendlyAccountError(error, ar) {
     const details = error?.details || {};
     const role = details.caller_role ? ` (${details.caller_role})` : '';
     return ar ? `تم التحقق من الجلسة، لكن الخادم لم يتعرف على الحساب كمدير نظام${role}.` : `The session was verified, but the server did not recognize this account as a system administrator${role}.`;
+  }
+  if (code === 'REQUEST_TIMEOUT' || code === 'SESSION_TIMEOUT') {
+    return ar ? 'الخادم ما رد خلال 30 ثانية. حدّثي الصفحة وحاولي مرة ثانية.' : 'The server did not answer within 30 seconds. Refresh the page and try again.';
+  }
+  if (/weak|pwned|leaked|at least 6|should be at least|password.*(short|characters)|known to be/i.test(`${code} ${message}`)) {
+    return ar ? 'كلمة المرور ضعيفة أو مشهورة (مثل 123456) وترفضها Supabase. اختاري كلمة مرور فيها 8 خانات أو أكثر تجمع حروف وأرقام، أو استخدمي «توليد كلمة مرور».' : 'The password is too weak or commonly used (e.g. 123456). Use 8+ characters mixing letters and numbers, or use “Generate”.';
   }
   if (/already.*registered|already.*exists|duplicate/i.test(message)) {
     return ar ? 'اسم المستخدم أو الحساب موجود مسبقًا. اختاري اسم مستخدم مختلفًا.' : 'This username or account already exists. Choose a different username.';
@@ -390,6 +403,27 @@ export default function Users({ lang, profile, databaseMode = false, onProfileUp
     }
   }
 
+  const [resetTarget, setResetTarget] = useState(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetMessage, setResetMessage] = useState('');
+  const [resetDone, setResetDone] = useState('');
+  async function submitResetPassword(e) {
+    e.preventDefault();
+    const password = resetPassword.trim();
+    if (password.length < 6) { setResetMessage(ar ? 'كلمة المرور لازم تكون 6 خانات أو أكثر (الأفضل 8).' : 'Use at least 6 characters (8+ recommended).'); return; }
+    setResetBusy(true); setResetMessage('');
+    try {
+      if (databaseMode) await adminApi({ action: 'set_password', id: resetTarget.id, password });
+      else persist(users.map((u) => u.id === resetTarget.id ? { ...u, password } : u));
+      setResetDone(password);
+    } catch (error) {
+      setResetMessage(friendlyAccountError(error, ar));
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
   async function toggle(user) {
     if (databaseMode) {
       try {
@@ -479,11 +513,30 @@ export default function Users({ lang, profile, databaseMode = false, onProfileUp
               <td><span className={`data-scope-badge ${user.role}`}>{user.role === 'nursery' ? '🔒 ' : ''}{scopeLabel(user)}</span></td>
               <td><div className="user-activity-cell"><strong>{formatLastLogin(user.last_login, ar)}</strong><small>{user.last_activity || (databaseMode ? (ar ? 'حساب فعلي' : 'Production account') : (ar ? 'حساب معاينة' : 'Preview account'))}</small></div></td>
               <td><button className={`user-status ${user.active ? 'active' : 'inactive'}`} onClick={() => toggle(user)}>{user.active ? (ar ? 'نشط' : 'Active') : (ar ? 'موقوف' : 'Disabled')}</button></td>
-              <td><div className="user-row-actions"><button onClick={() => startEdit(user)}>{ar ? 'تعديل' : 'Edit'}</button><button className="danger" onClick={() => remove(user)}>{ar ? 'حذف' : 'Delete'}</button></div></td>
+              <td><div className="user-row-actions"><button className="reset-password-button" onClick={() => { setResetTarget(user); setResetMessage(''); setResetPassword(generatePassword()); setResetDone(''); }}>🔑 {ar ? 'كلمة المرور' : 'Password'}</button><button onClick={() => startEdit(user)}>{ar ? 'تعديل' : 'Edit'}</button><button className="danger" onClick={() => remove(user)}>{ar ? 'حذف' : 'Delete'}</button></div></td>
             </tr>)}</tbody>
           </table>
         </div>
       </section>
+
+      {resetTarget && createPortal(<div className="modal-backdrop users-modal-backdrop" onMouseDown={() => !resetBusy && setResetTarget(null)}>
+        <form className="user-modal reset-password-modal" onMouseDown={(e) => e.stopPropagation()} onSubmit={submitResetPassword}>
+          <div className="modal-title"><div><span className="eyebrow">{ar ? 'نسيت كلمة المرور' : 'FORGOT PASSWORD'}</span><h2>{ar ? 'كلمة مرور جديدة' : 'New password'}</h2></div><button type="button" disabled={resetBusy} onClick={() => setResetTarget(null)}>×</button></div>
+          <p className="reset-for">{ar ? 'الحساب:' : 'Account:'} <b>{resetTarget.full_name || resetTarget.username}</b> · <code>{resetTarget.username}</code>{resetTarget.nursery ? ` · ${resetTarget.nursery}` : ''}</p>
+          {resetDone ? <div className="reset-done">
+            <strong>✓ {ar ? 'تم تغيير كلمة المرور' : 'Password changed'}</strong>
+            <p>{ar ? 'أرسليها للحضانة، وتقدر تدخل فيها على طول:' : 'Send this to the nursery; it works right away:'}</p>
+            <div className="reset-credentials"><span>{ar ? 'اسم المستخدم' : 'Username'}: <code>{resetTarget.username}</code></span><span>{ar ? 'كلمة المرور' : 'Password'}: <code>{resetDone}</code></span></div>
+            <div className="reset-actions"><button type="button" onClick={() => { try { navigator.clipboard.writeText(`${ar ? 'اسم المستخدم' : 'Username'}: ${resetTarget.username}\n${ar ? 'كلمة المرور' : 'Password'}: ${resetDone}`); setResetMessage(ar ? 'تم النسخ.' : 'Copied.'); } catch { /* ignore */ } }}>⧉ {ar ? 'نسخ البيانات' : 'Copy'}</button><button type="button" className="primary" onClick={() => setResetTarget(null)}>{ar ? 'تم' : 'Done'}</button></div>
+            <small>{ar ? 'تقدر الحضانة تغيرها بعدين من: النظام ← الإعدادات ← تغيير كلمة المرور.' : 'The nursery can change it later in System → Settings.'}</small>
+          </div> : <>
+            <label><span>{ar ? 'كلمة المرور الجديدة' : 'New password'}</span><div className="reset-input-row"><input dir="ltr" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} autoFocus /><button type="button" onClick={() => setResetPassword(generatePassword())}>↻ {ar ? 'توليد كلمة مرور' : 'Generate'}</button></div></label>
+            <small className="reset-hint">{ar ? 'تجنبي 123456 و 111111 — Supabase ترفض كلمات المرور المشهورة. المولّدة تلقائيًا مقبولة دائمًا.' : 'Avoid 123456 / 111111 — common passwords are rejected.'}</small>
+            <div className="modal-actions"><button type="button" className="secondary-action" disabled={resetBusy} onClick={() => setResetTarget(null)}>{ar ? 'إلغاء' : 'Cancel'}</button><button type="submit" className="primary-action" disabled={resetBusy}>{resetBusy ? (ar ? 'جاري الحفظ...' : 'Saving...') : (ar ? 'حفظ كلمة المرور' : 'Save password')}</button></div>
+          </>}
+          {resetMessage && <div className="form-message">{resetMessage}</div>}
+        </form>
+      </div>, document.body)}
 
       {open && createPortal(<div className="modal-backdrop users-modal-backdrop" onMouseDown={() => !busy && setOpen(false)}>
         <form className="user-modal" onMouseDown={(e) => e.stopPropagation()} onSubmit={submit}>

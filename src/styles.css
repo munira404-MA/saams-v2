@@ -3837,3 +3837,17 @@ html[lang] .topbar-user small{white-space:nowrap;overflow:hidden;text-overflow:e
 .advance-details-drawer .add-nurseries-button,.advance-details-drawer .add-nurseries-tools button,.advance-details-drawer .add-nurseries-actions button{font-size:12px!important;line-height:1.4!important;min-height:0!important;height:auto!important;padding:7px 13px!important}
 .advance-details-drawer .add-nurseries-tools input,.advance-details-drawer .add-nurseries-list input[type=number]{font-size:12px!important}
 .viewer-image-scroll.zoomed-out img{max-width:none!important;max-height:none!important;min-width:0!important;height:auto!important}
+/* V54 — quick password reset for a user */
+.user-row-actions .reset-password-button{background:#fff7e6!important;border-color:#f1d49a!important;color:#9a5b00!important}
+.reset-password-modal{max-width:520px}
+.reset-for{margin:0 0 6px;color:#3b5368;font-size:13px}.reset-for code{direction:ltr}
+.reset-input-row{display:flex;gap:8px}.reset-input-row input{flex:1;min-width:0;font-family:monospace;font-size:15px;letter-spacing:.5px}
+.reset-input-row button{flex:none;border:1px solid #c9d8e6;background:#fff;color:#2f5aa8;border-radius:11px;padding:0 12px;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.reset-hint{display:block;margin:6px 0 10px;color:#8396a8;font-size:11px}
+.reset-done{display:grid;gap:8px;padding:12px;border:1px solid #bfe5d0;background:#f0fbf5;border-radius:14px}
+.reset-done strong{color:#178b50}.reset-done p{margin:0;font-size:12px;color:#3b5368}.reset-done small{color:#8396a8;font-size:11px}
+.reset-credentials{display:grid;gap:4px;padding:10px;background:#fff;border-radius:10px;border:1px dashed #9fd3b6;font-size:13px}
+.reset-credentials code{direction:ltr;font-size:15px;font-weight:800;color:#1d3a52}
+.reset-actions{display:flex;gap:8px;flex-wrap:wrap}
+.reset-actions button{border:1px solid #c9d8e6;background:#fff;border-radius:10px;padding:8px 14px;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.reset-actions .primary{background:linear-gradient(135deg,#14a39a,#3b6fd1);color:#fff;border:0}
