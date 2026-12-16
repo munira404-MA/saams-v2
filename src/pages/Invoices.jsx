@@ -739,9 +739,9 @@ export default function Invoices({ lang, profile, databaseMode }) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
-  function showFullAttachment({ dataUrl, name, type, revokeOnClose = false, wholeFile = null }) {
-    if (!dataUrl) return;
-    setFullScreenAttachment({ dataUrl, name: name || 'invoice', type: type || '', revokeOnClose, wholeFile });
+  function showFullAttachment({ dataUrl, name, type, revokeOnClose = false, wholeFile = null, missingReason = '' }) {
+    if (!dataUrl && type !== 'none') return;
+    setFullScreenAttachment({ dataUrl, name: name || 'invoice', type: type || '', revokeOnClose, wholeFile, missingReason });
   }
 
   function closeFullAttachment() {
@@ -1292,8 +1292,26 @@ export default function Invoices({ lang, profile, databaseMode }) {
         return;
       } catch (error) {
         console.error('Invoice attachment open failed:', error);
-        showActionMessage(ar ? 'تعذر فتح مرفق الفاتورة من التخزين. راجعي صلاحيات Storage.' : 'Could not open the invoice attachment from Storage. Review Storage permissions.');
+        showFullAttachment({ dataUrl: '', name: item.attachmentPath.split('/').pop() || item.id, type: 'none', missingReason: ar ? 'تعذر فتح ملف الفاتورة من التخزين (قد يكون محذوفًا أو الرابط منتهي). حدّثي الصفحة، وإذا تكرر اطلبي من الحضانة رفعه مرة ثانية.' : 'Could not open the invoice file from storage.' });
+        return;
       }
+    }
+    // No invoice file saved: show the payment-proof image if there is one, otherwise the review panel with a note,
+    // so the review screen looks the same for every invoice.
+    if (item.receiptPath && databaseMode) {
+      try {
+        const { data, error } = await supabase.storage.from('saams-invoices').createSignedUrl(item.receiptPath, 60 * 10);
+        if (error) throw error;
+        if (data?.signedUrl) {
+          const fileName = item.receiptPath.split('/').pop() || `${item.id}_receipt`;
+          showFullAttachment({ dataUrl: data.signedUrl, name: `${ar ? 'إثبات الخصم' : 'Payment proof'} — ${fileName}`, type: guessAttachmentType(fileName) });
+          return;
+        }
+      } catch (error) { console.error('Receipt open failed:', error); }
+    }
+    if (databaseMode || item.attachmentName) {
+      showFullAttachment({ dataUrl: '', name: item.id, type: 'none', missingReason: ar ? 'لا يوجد ملف فاتورة محفوظ لهذه الفاتورة. تقدرين ترجعينها للحضانة وتطلبين رفع الصورة.' : 'No invoice file is saved for this invoice.' });
+      return;
     }
     setSelected(item);
   }
@@ -1814,7 +1832,8 @@ export default function Invoices({ lang, profile, databaseMode }) {
                   <td><StatusBadge status={item.status} t={t} /></td>
                   <td>
                     <div className="row-actions">
-                      <button type="button" onClick={() => setSelected(item)}>{t.view}</button>
+                      {/* Administration: «تفاصيل» opens the invoice image with the review panel straight away. */}
+                      <button type="button" onClick={() => (profile?.role === 'super_admin' || profile?.role === 'admin') ? openSavedInvoice(item) : setSelected(item)}>{t.view}</button>
                       <button className="view-invoice-row" type="button" onClick={() => openSavedInvoice(item)}>↗ {t.viewInvoice}</button>
                       {databaseMode && <button className="delete-invoice-button" type="button"
                         disabled={deleting || !canDeleteInvoice(profile, item)}
@@ -2249,7 +2268,7 @@ export default function Invoices({ lang, profile, databaseMode }) {
       {fullScreenAttachment && (() => {
         const vi = viewerInvoice ? (rows.find((r) => sameInvoice(r, viewerInvoice)) || viewerInvoice) : null;
         const pending = rows.filter((r) => r.status === 'review' && (!vi || !sameInvoice(r, vi)));
-        const isImage = !(fullScreenAttachment.type === 'application/pdf' || fullScreenAttachment.name?.toLowerCase().endsWith('.pdf'));
+        const isImage = fullScreenAttachment.type !== 'none' && !(fullScreenAttachment.type === 'application/pdf' || fullScreenAttachment.name?.toLowerCase().endsWith('.pdf'));
         return createPortal(
         <div className={`full-attachment-overlay ${vi ? 'with-review' : ''}`} onClick={closeFullAttachment}>
           <button className="full-attachment-floating-close" type="button" aria-label={ar ? 'إغلاق الفاتورة' : 'Close invoice'} onClick={closeFullAttachment}>× <span>{ar ? 'إغلاق' : 'Close'}</span></button>
@@ -2262,7 +2281,8 @@ export default function Invoices({ lang, profile, databaseMode }) {
                   if (fullScreenAttachment.revokeOnClose) { try { URL.revokeObjectURL(fullScreenAttachment.dataUrl); } catch { /* ignore */ } }
                   setFullScreenAttachment({ dataUrl: whole.dataUrl, name: whole.name, type: 'application/pdf', revokeOnClose: false, wholeFile: null });
                 }}>📄 {ar ? `الملف كامل (${fullScreenAttachment.wholeFile.pageCount} صفحات)` : `Whole file (${fullScreenAttachment.wholeFile.pageCount} pages)`}</button>}
-                <button type="button" onClick={() => {
+                <button type="button" disabled={fullScreenAttachment.type === 'none'} onClick={() => {
+                  if (fullScreenAttachment.type === 'none') return;
                   const blob = fullScreenAttachment.dataUrl.startsWith('blob:')
                     ? null
                     : dataUrlToBlob(fullScreenAttachment.dataUrl);
@@ -2288,7 +2308,9 @@ export default function Invoices({ lang, profile, databaseMode }) {
                   <button type="button" onClick={() => { setViewerZoom(1); setViewerRotate(0); }}>{ar ? 'ملاءمة' : 'Fit'}</button>
                 </div>
               )}
-              {!isImage ? (
+              {fullScreenAttachment.type === 'none' ? (
+                <div className="viewer-missing-file"><span>🗎</span><strong>{ar ? 'ملف الفاتورة غير متوفر' : 'Invoice file not available'}</strong><p>{fullScreenAttachment.missingReason}</p></div>
+              ) : !isImage ? (
                 <iframe src={`${fullScreenAttachment.dataUrl}#toolbar=1&navpanes=1&view=FitH`} title={fullScreenAttachment.name} />
               ) : (
                 <div className={`viewer-image-scroll ${viewerZoom > 1 ? 'zoomed' : viewerZoom < 1 ? 'zoomed-out' : ''}`} onPointerDown={startImagePan} onPointerMove={moveImagePan} onPointerUp={endImagePan} onPointerLeave={endImagePan}>
@@ -2317,6 +2339,7 @@ export default function Invoices({ lang, profile, databaseMode }) {
                   <div><small>{t.vat}</small><strong>{Number(vi.vat || 0).toFixed(2)}</strong></div>
                   <div className="wide total"><small>{t.totalAmount}</small><strong>{Number(vi.total || 0).toFixed(2)} AED</strong></div>
                   <div className="wide"><small>{t.trn}</small><strong>{vi.trn || '—'}</strong></div>
+                  <div className="wide viewer-edit-link"><button type="button" onClick={() => { const item = vi; closeFullAttachment(); setSelected(item); }}>✎ {ar ? 'تعديل البيانات وسجل الفاتورة' : 'Edit details & history'}</button></div>
                 </div>
                 {vi.payment === 'card' && (
                   <div className="viewer-review-proof">
