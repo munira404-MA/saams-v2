@@ -1899,7 +1899,8 @@ export default function Invoices({ lang, profile, databaseMode }) {
                   : <div className="date-edit-row"><input type="date" value={dateEdit} max={todayIso()} autoFocus onChange={(e) => setDateEdit(e.target.value)} /><button type="button" className="save" disabled={savingDate} onClick={saveInvoiceDate}>{savingDate ? (ar ? 'جاري الحفظ...' : 'Saving...') : (ar ? 'حفظ' : 'Save')}</button><button type="button" disabled={savingDate} onClick={() => setDateEdit(null)}>{ar ? 'إلغاء' : 'Cancel'}</button></div>}
               </div>
               {invoiceNoteOf(selected, ar) && <div><small>{ar ? 'الشهر / الفعالية' : 'Month / activity'}</small><strong>{invoiceNoteOf(selected, ar)}</strong></div>}
-              <div><small>{t.payment}</small><strong>{t[selected.payment]}</strong></div>
+              {/* Without a month/activity note the payment box spans the row, so «before VAT» and «VAT» always sit side by side (no empty gap). */}
+              <div className={invoiceNoteOf(selected, ar) ? '' : 'detail-wide'}><small>{t.payment}</small><strong>{t[selected.payment]}</strong></div>
               <div><small>{t.beforeVat}</small><strong>{(selected.total - selected.vat).toFixed(2)} AED</strong></div>
               <div><small>{t.vat}</small><strong>{selected.vat.toFixed(2)} AED</strong></div>
               <div className="detail-wide"><small>{t.totalAmount}</small>
